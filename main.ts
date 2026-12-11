@@ -13,8 +13,8 @@
 //   - Buy 60% of total holdings. A 0.3% fee per trade is the same size as
 //     one candle of volatility, so the bot trades rarely and holds for hours.
 //   - Exit on: the 32-candle trend turning negative, a 2% trailing stop
-//     below the fill price, a stronger asset taking over (rotation), or the
-//     whole portfolio falling 2% below its peak (guard).
+//     below the highest close since entry, a stronger asset taking over
+//     (rotation), or the whole portfolio falling 2% below its peak (guard).
 //   - The bot mirrors the replay ledger exactly in BigInt (balances, fills
 //     at the next candle's open, 0.3% fee), so it always knows what it can
 //     afford and never sends an order the replay must reject.
@@ -58,7 +58,7 @@ interface AssetState {
     closeAtDecision: bigint;
     t: number;
   } | null;
-  entryClose: bigint; // fill open of the current position (0 when flat)
+  highClose: bigint; // highest close since entry (0 when flat); the stop trails this
   noBuyBefore: number; // ms timestamp
   lines: number; // lines seen for this asset
 }
@@ -71,7 +71,7 @@ let guardUntil = 0; // ms timestamp; no entries before this
 function getAsset(name: string): AssetState {
   let s = assets.get(name);
   if (s === undefined) {
-    s = { closes: [], qty: 0n, pending: null, entryClose: 0n, noBuyBefore: 0, lines: 0 };
+    s = { closes: [], qty: 0n, pending: null, highClose: 0n, noBuyBefore: 0, lines: 0 };
     assets.set(name, s);
   }
   return s;
@@ -124,7 +124,7 @@ function processFill(s: AssetState, t: number, open: bigint): void {
       if (qty > 0n && spend <= balance) {
         balance -= spend;
         s.qty += qty;
-        s.entryClose = open;
+        s.highClose = open; // the stop starts at the fill price and trails up
       }
       // else rejected at the fill: nothing changes.
     } else {
@@ -135,6 +135,7 @@ function processFill(s: AssetState, t: number, open: bigint): void {
         const proceeds = (valueOf(amount, open) * FEE_NUM) / FEE_DEN;
         balance += proceeds;
         s.qty -= amount;
+        if (s.qty === 0n) s.highClose = 0n;
       }
       // else rejected: nothing changes.
     }
@@ -222,6 +223,7 @@ function decide(line: string): object {
   processFill(s, t as number, o);
   s.closes.push(k);
   if (s.closes.length > LOOK_LONG + 1) s.closes.shift();
+  if (s.qty > 0n && k > s.highClose) s.highClose = k; // the stop trails the winner up
 
   const e = totalHoldings();
   if (e > peak) peak = e;
@@ -238,8 +240,10 @@ function decide(line: string): object {
 
   if (s.qty > 0n) {
     // Holding this asset: exits.
-    // 1. Trailing stop: 2% below the fill price.
-    if (k * 100n < s.entryClose * 98n) {
+    // 1. Trailing stop: 2% below the highest close since entry. A winner
+    // that runs up and then gives back 2% from its peak is banked here
+    // instead of round-tripping to entry -2%.
+    if (k * 100n < s.highClose * 98n) {
       s.pending = { side: 'sell', pct: SELL_PCT, e, closeAtDecision: k, t: t as number };
       s.noBuyBefore = (t as number) + COOLDOWN_MS;
       return { action: 'sell', pct: SELL_PCT };
@@ -282,7 +286,6 @@ function decide(line: string): object {
   if (pct > BUY_PCT) pct = BUY_PCT;
   if (pct < MIN_PCT) return HOLD;
   s.pending = { side: 'buy', pct, e, closeAtDecision: k, t: t as number };
-  s.entryClose = k;
   return { action: 'buy', pct };
 }
 

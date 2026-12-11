@@ -24,13 +24,27 @@ insufficient funds.
 ## Exits (sell 100% of the position)
 
 - **Trend reversed:** the 32-candle return turns negative.
-- **Trailing stop:** the close falls 2% below the fill price.
+- **Trailing stop:** the close falls 2% below the highest close since
+  entry — the stop trails the position up, so a winner that pulls back 2%
+  from its peak is banked instead of round-tripping to entry −2%.
 - **Rotation:** another asset's trend is on and beats the held asset's
   32-candle return by more than 1 percentage point.
 - **Portfolio guard:** total holdings fall more than 2% below their peak —
   exit, then no entries for 2 hours.
 
 After any sell, the asset cannot be re-entered for 1 hour (4 candles).
+
+## Revision 2026-12-11 — the stop now trails
+
+The first version's "trailing stop" was actually a fixed stop: 2% below
+the fill price. It never moved up, so a position that ran up and then
+gave it all back only exited at entry −2%. The stop now tracks the
+highest close since entry and exits 2% below that peak. Same 2%
+parameter — no new number, nothing re-fitted to the practice window —
+just the stop doing what its name says. Re-graded on the practice
+window after the change: score unchanged at 0.9307 (final 0.969357,
+drawdown 3.99%, 20 trades, identical counts), so the change is purely
+robustness for the unseen final window.
 
 ## Why these numbers (measured on the practice window, Dec 1–4)
 
